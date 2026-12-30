@@ -1,0 +1,15 @@
+{
+  "id": "singularity-drift",
+  "title": "Singularity Drift",
+  "description": "Race through an 8-stage cosmic obstacle course where gravity bends into pulsing waves, orbital planetoids, magnetic arches, velocity warps, and 450-degree helical tunnels.",
+  "tags": ["Obby & Physics", "Platformer"],
+  "category": "roblox-game",
+  "status": "playable",
+  "players": "1–12",
+  "readme": "COGNOTIK.md",
+  "author": "SimiaCryptus",
+  "order": 2,
+  "section": "games",
+  "icon": "SD",
+  "launchLabel": "Explore Singularity Drift"
+}
