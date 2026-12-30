@@ -41,3 +41,9 @@ All CLI tools (`rojo`, `luau-lsp`, `selene`, `stylua`, `lune`) are pinned in [`r
 | `.\scripts\build.ps1` | Generate `sourcemap.json` and build `build/game.rbxl` |
 | `rojo serve` | Live-sync `src/` into Roblox Studio for visual playtesting |
 | `.\scripts\publish.ps1 -ConfirmPublish` | Build and upload via Roblox Open Cloud (explicit approval required) |
+
+## Documentation & Releases
+
+- **Player Guide:** [`COGNOTIK.md`](./COGNOTIK.md)
+- **Repo & Toolchain Guide:** [`TOOLCHAIN.md`](./TOOLCHAIN.md) *(setup, `rojo serve`, Lune tests, `.rbxl` builds, and releasing)*
+- **Latest `.rbxl` Release:** [GitHub Releases](https://github.com/SimiaCryptus/singularity-drift/releases)
