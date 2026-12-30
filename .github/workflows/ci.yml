@@ -3,8 +3,23 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag name (e.g. v0.1.0) to cut a GitHub Release manually'
+        required: false
+        default: ''
+        type: string
+      roblox_version_type:
+        description: 'Roblox Open Cloud versionType (when Open Cloud secrets are configured)'
+        required: false
+        default: 'Saved'
+        type: choice
+        options:
+          - Saved
+          - Published
 
 permissions:
   contents: read
@@ -31,9 +46,15 @@ jobs:
             ${{ runner.os }}-rokit-
 
       - name: Install Rokit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ ! -x "$HOME/.rokit/bin/rokit" ]; then
-            curl -sSf https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+            TMP_DIR="$(mktemp -d)"
+            gh release download --repo rojo-rbx/rokit --pattern 'rokit-*-linux-x86_64.zip' --dir "$TMP_DIR"
+            unzip -q "$TMP_DIR"/rokit-*-linux-x86_64.zip -d "$TMP_DIR"
+            "$TMP_DIR/rokit" self-install
+            rm -rf "$TMP_DIR"
           fi
           echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
 
@@ -82,3 +103,68 @@ jobs:
           path: build/singularity-drift.rbxl
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: Release (.rbxl + optional Open Cloud)
+    needs: build
+    runs-on: ubuntu-latest
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built .rbxl artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: singularity-drift-rbxl
+          path: dist
+
+      - name: Compute SHA-256 checksum
+        run: |
+          cd dist
+          sha256sum singularity-drift.rbxl > singularity-drift.rbxl.sha256
+          cat singularity-drift.rbxl.sha256
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              dist/singularity-drift.rbxl \
+              dist/singularity-drift.rbxl.sha256 \
+              --clobber
+          else
+            gh release create "$TAG_NAME" \
+              dist/singularity-drift.rbxl \
+              dist/singularity-drift.rbxl.sha256 \
+              --title "Singularity Drift $TAG_NAME" \
+              --generate-notes
+          fi
+
+      - name: Publish to Roblox Open Cloud (if configured)
+        env:
+          ROBLOX_OPEN_CLOUD_API_KEY: ${{ secrets.ROBLOX_OPEN_CLOUD_API_KEY }}
+          ROBLOX_UNIVERSE_ID: ${{ secrets.ROBLOX_UNIVERSE_ID }}
+          ROBLOX_PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}
+          VERSION_TYPE: ${{ inputs.roblox_version_type || 'Saved' }}
+        run: |
+          if [ -z "$ROBLOX_OPEN_CLOUD_API_KEY" ] || [ -z "$ROBLOX_UNIVERSE_ID" ] || [ -z "$ROBLOX_PLACE_ID" ]; then
+            echo "Skipping Roblox Open Cloud upload (configure ROBLOX_OPEN_CLOUD_API_KEY, ROBLOX_UNIVERSE_ID, and ROBLOX_PLACE_ID repository secrets to enable)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          URI="https://apis.roblox.com/universes/v1/${ROBLOX_UNIVERSE_ID}/places/${ROBLOX_PLACE_ID}/versions?versionType=${VERSION_TYPE}"
+          echo "Uploading dist/singularity-drift.rbxl to Universe ${ROBLOX_UNIVERSE_ID} / Place ${ROBLOX_PLACE_ID} (${VERSION_TYPE})..."
+          RESPONSE="$(curl --fail-with-body -sS -X POST "$URI" \
+            -H "x-api-key: ${ROBLOX_OPEN_CLOUD_API_KEY}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @dist/singularity-drift.rbxl)"
+          echo "Open Cloud response: $RESPONSE"
+          echo "Published to Roblox Open Cloud (${VERSION_TYPE}): \`$RESPONSE\`" >> "$GITHUB_STEP_SUMMARY"
