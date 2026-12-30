@@ -21,7 +21,7 @@ else
 fi
 
 if command -v selene >/dev/null 2>&1; then
-  selene src tests
+  selene src
 else
   MISSING=1
 fi

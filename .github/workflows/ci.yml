@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Check, Test & Build (.rbxl)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Rokit toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.rokit
+          key: ${{ runner.os }}-rokit-${{ hashFiles('rokit.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-rokit-
+
+      - name: Install Rokit
+        run: |
+          if [ ! -x "$HOME/.rokit/bin/rokit" ]; then
+            curl -sSf https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+          fi
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+
+      - name: Install pinned toolchain (rokit.toml)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: rokit install --no-trust-check
+
+      - name: Validate JSON metadata
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            for (const f of ["entry.json", "default.project.json"]) {
+              JSON.parse(fs.readFileSync(f, "utf8"));
+            }
+          '
+
+      - name: Format check (StyLua)
+        run: stylua --check src tests
+
+      - name: Static analysis (Selene)
+        run: selene src
+
+      - name: Generate Rojo sourcemap
+        run: rojo sourcemap default.project.json --output sourcemap.json
+
+      - name: Type check (Luau LSP)
+        run: |
+          mkdir -p .luau-types
+          curl -sSfL https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/main/scripts/globalTypes.d.luau -o .luau-types/globalTypes.d.luau
+          luau-lsp analyze --platform=roblox --sourcemap=sourcemap.json --definitions=.luau-types/globalTypes.d.luau src
+
+      - name: Unit tests (Lune)
+        run: lune run tests/run.luau
+
+      - name: Build Roblox place (.rbxl)
+        run: |
+          mkdir -p build
+          rojo build default.project.json --output build/singularity-drift.rbxl
+          ls -lh build/singularity-drift.rbxl
+
+      - name: Upload .rbxl artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: singularity-drift-rbxl
+          path: build/singularity-drift.rbxl
+          if-no-files-found: error
+          retention-days: 14
